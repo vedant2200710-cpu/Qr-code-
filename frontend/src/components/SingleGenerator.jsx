@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Upload, Download, X, Sparkles } from "lucide-react";
+import QRCode from "qrcode";
+import { Download, X, Sparkles } from "lucide-react";
 import { generateSingleQR, downloadBlob } from "@/lib/api";
+import { Dropzone } from "@/components/Dropzone";
 
 const COLOR_OPTIONS = [
   { label: "Classic Ink", value: "#231F1A" },
@@ -16,25 +18,53 @@ const SIZE_OPTIONS = [
   { label: "Large — 1024px", value: 1024 },
 ];
 
+function normalizeUrl(u) {
+  const s = (u || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) return s;
+  return "https://" + s;
+}
+
 export const SingleGenerator = () => {
   const [url, setUrl] = useState("");
   const [size, setSize] = useState(512);
   const [color, setColor] = useState("#231F1A");
-  const [ec, setEc] = useState("M");
   const [logoFile, setLogoFile] = useState(null);
   const [logoPreview, setLogoPreview] = useState("");
-  const [qrUrl, setQrUrl] = useState("");
-  const [qrBlob, setQrBlob] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(""); // live client preview (data URL)
+  const [finalUrl, setFinalUrl] = useState("");    // backend blob URL (for download)
+  const [finalBlob, setFinalBlob] = useState(null);
   const [loading, setLoading] = useState(false);
   const [stampKey, setStampKey] = useState(0);
-  const fileRef = useRef(null);
+
+  // ---- Live client-side preview (debounced) ----
+  useEffect(() => {
+    if (!url.trim()) {
+      setPreviewUrl("");
+      return;
+    }
+    const t = setTimeout(async () => {
+      try {
+        const dataUrl = await QRCode.toDataURL(normalizeUrl(url), {
+          width: 480,
+          margin: 2,
+          errorCorrectionLevel: logoFile ? "H" : "M",
+          color: { dark: color, light: "#FFFFFF" },
+        });
+        setPreviewUrl(dataUrl);
+      } catch {
+        setPreviewUrl("");
+      }
+    }, 220);
+    return () => clearTimeout(t);
+  }, [url, color, logoFile]);
 
   useEffect(() => {
-    return () => { if (qrUrl) URL.revokeObjectURL(qrUrl); };
-  }, [qrUrl]);
+    return () => { if (finalUrl) URL.revokeObjectURL(finalUrl); };
+  }, [finalUrl]);
 
-  const handleLogoChange = (e) => {
-    const f = e.target.files?.[0];
+  const acceptLogo = (f) => {
     if (!f) return;
     if (!f.type.startsWith("image/")) {
       toast.error("Logo must be an image (PNG, JPG, SVG)");
@@ -48,12 +78,17 @@ export const SingleGenerator = () => {
     const rd = new FileReader();
     rd.onload = (ev) => setLogoPreview(ev.target?.result || "");
     rd.readAsDataURL(f);
+    // clear previously-punched final download so user re-punches with the logo
+    setFinalBlob(null);
+    if (finalUrl) {
+      URL.revokeObjectURL(finalUrl);
+      setFinalUrl("");
+    }
   };
 
   const clearLogo = () => {
     setLogoFile(null);
     setLogoPreview("");
-    if (fileRef.current) fileRef.current.value = "";
   };
 
   const generate = async () => {
@@ -68,13 +103,13 @@ export const SingleGenerator = () => {
         size,
         colorDark: color,
         colorLight: "#FFFFFF",
-        ecLevel: logoFile ? "H" : ec,
+        ecLevel: logoFile ? "H" : "M",
         logoFile,
       });
-      if (qrUrl) URL.revokeObjectURL(qrUrl);
+      if (finalUrl) URL.revokeObjectURL(finalUrl);
       const u = URL.createObjectURL(blob);
-      setQrBlob(blob);
-      setQrUrl(u);
+      setFinalBlob(blob);
+      setFinalUrl(u);
       setStampKey((k) => k + 1);
       toast.success("QR punched. Ready to download.");
     } catch (e) {
@@ -85,9 +120,14 @@ export const SingleGenerator = () => {
   };
 
   const handleDownload = () => {
-    if (!qrBlob) return;
-    downloadBlob(qrBlob, "qr-code.png");
+    if (!finalBlob) return;
+    downloadBlob(finalBlob, "qr-code.png");
   };
+
+  // What image to show in the stub:
+  // 1) finalUrl (backend, includes logo) if available
+  // 2) else the live preview data URL
+  const displayedSrc = finalUrl || previewUrl;
 
   return (
     <div
@@ -108,6 +148,11 @@ export const SingleGenerator = () => {
           <div>
             <label htmlFor="url-input" className="block text-[10px] uppercase tracking-[0.25em] text-[#5A5449] font-mono mb-2">
               Destination link
+              {previewUrl && (
+                <span className="ml-2 normal-case tracking-normal text-[#3E6259]">
+                  · live preview
+                </span>
+              )}
             </label>
             <input
               id="url-input"
@@ -152,40 +197,42 @@ export const SingleGenerator = () => {
             <label className="block text-[10px] uppercase tracking-[0.25em] text-[#5A5449] font-mono mb-2">
               Center logo (optional)
             </label>
-            <div className="flex items-center gap-3">
-              <label
-                data-testid="upload-logo-button"
-                htmlFor="logo-input"
-                className="cursor-pointer inline-flex items-center gap-2 font-mono text-xs uppercase tracking-widest border-2 border-[#231F1A] bg-transparent px-4 py-2 hover:bg-[#E8E2C8] hard-shadow-sm btn-press transition-all"
+            {logoPreview ? (
+              <div
+                data-testid="logo-preview-wrapper"
+                className="flex items-center gap-3 border-2 border-[#231F1A] bg-[#F3EEDC] p-3"
               >
-                <Upload size={14} /> Upload logo
-              </label>
-              <input
-                id="logo-input"
-                ref={fileRef}
-                data-testid="logo-file-input"
-                type="file"
-                accept="image/*"
-                onChange={handleLogoChange}
-                className="hidden"
-              />
-              {logoPreview && (
-                <div className="flex items-center gap-2" data-testid="logo-preview-wrapper">
-                  <img src={logoPreview} alt="logo preview" className="w-10 h-10 object-contain border border-[#231F1A] bg-white" />
-                  <button
-                    data-testid="logo-clear-button"
-                    onClick={clearLogo}
-                    aria-label="Remove logo"
-                    className="w-8 h-8 border-2 border-[#231F1A] bg-transparent flex items-center justify-center hover:bg-[#B33A3A] hover:text-[#F3EEDC]"
-                  >
-                    <X size={14} />
-                  </button>
+                <img
+                  src={logoPreview}
+                  alt="logo preview"
+                  className="w-12 h-12 object-contain border border-[#231F1A] bg-white"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="font-mono text-xs uppercase tracking-widest text-[#231F1A] truncate">
+                    {logoFile?.name || "Logo attached"}
+                  </div>
+                  <div className="text-[10px] font-mono text-[#5A5449] mt-0.5">
+                    Will be stamped in the center · EC boosted to H
+                  </div>
                 </div>
-              )}
-            </div>
-            <p className="mt-2 text-[10px] font-mono text-[#5A5449]">
-              PNG / JPG / SVG · up to 5MB · high error-correction is enabled automatically
-            </p>
+                <button
+                  data-testid="logo-clear-button"
+                  onClick={clearLogo}
+                  aria-label="Remove logo"
+                  className="w-9 h-9 border-2 border-[#231F1A] bg-transparent flex items-center justify-center hover:bg-[#B33A3A] hover:text-[#F3EEDC] shrink-0"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ) : (
+              <Dropzone
+                testId="upload-logo"
+                accept="image/*"
+                onFile={acceptLogo}
+                label="Drop logo here"
+                hint="PNG · JPG · SVG · up to 5MB"
+              />
+            )}
           </div>
 
           <div className="pt-2">
@@ -213,23 +260,25 @@ export const SingleGenerator = () => {
         {/* Stub side */}
         <div
           data-testid="single-stub-side"
-          className="w-full md:w-[280px] p-6 md:p-7 flex flex-col items-center justify-center gap-4 bg-[#F3EEDC]"
+          className="w-full md:w-[280px] p-6 md:p-7 flex flex-col items-center justify-center gap-4 bg-[#F3EEDC] relative"
         >
           <div className="flex items-center gap-2">
-            <span className="text-[10px] uppercase tracking-[0.3em] text-[#B33A3A] font-heading">Admit scanner</span>
+            <span className="text-[10px] uppercase tracking-[0.3em] text-[#B33A3A] font-heading">
+              {finalUrl ? "Punched" : previewUrl ? "Preview" : "Admit scanner"}
+            </span>
           </div>
 
           <div
             data-testid="qr-preview-container"
             className="bg-white border-2 border-[#231F1A] p-3 min-h-[220px] min-w-[220px] flex items-center justify-center"
           >
-            {qrUrl ? (
+            {displayedSrc ? (
               <img
-                key={stampKey}
+                key={stampKey + (finalUrl ? "-final" : "-preview")}
                 data-testid="qr-code-preview-image"
-                src={qrUrl}
+                src={displayedSrc}
                 alt="QR code"
-                className="max-w-[200px] max-h-[200px] stamp-in"
+                className={`max-w-[200px] max-h-[200px] ${finalUrl ? "stamp-in" : "opacity-90"}`}
               />
             ) : (
               <p className="text-[10px] uppercase tracking-widest text-[#a39d8f] text-center max-w-[160px] font-mono">
@@ -240,7 +289,7 @@ export const SingleGenerator = () => {
             )}
           </div>
 
-          {qrUrl && (
+          {finalUrl ? (
             <button
               data-testid="download-qr-button"
               onClick={handleDownload}
@@ -248,7 +297,11 @@ export const SingleGenerator = () => {
             >
               <Download size={14} /> Download PNG
             </button>
-          )}
+          ) : previewUrl ? (
+            <p className="text-[10px] font-mono uppercase tracking-widest text-[#5A5449] text-center">
+              Punch the code<br />to lock &amp; download
+            </p>
+          ) : null}
 
           <div className="mt-2 text-[9px] font-heading uppercase tracking-[0.4em] text-[#231F1A]/50 vertical-text absolute right-2 top-4 hidden md:block">
             № {String(stampKey || 1).padStart(4, "0")}

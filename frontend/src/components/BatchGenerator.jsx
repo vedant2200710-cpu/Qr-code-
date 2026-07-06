@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { Upload, Download, X, PackageCheck, FileText } from "lucide-react";
+import { Download, X, PackageCheck, FileText } from "lucide-react";
 import { generateBatchQR, downloadBlob } from "@/lib/api";
+import { Dropzone } from "@/components/Dropzone";
 
 const SAMPLE_CSV = `name,url
 csi-webdev-lead,https://forms.gle/example-webdev
@@ -24,8 +25,6 @@ export const BatchGenerator = () => {
   const [logoPreview, setLogoPreview] = useState("");
   const [loading, setLoading] = useState(false);
   const [lastCount, setLastCount] = useState(null);
-  const csvInputRef = useRef(null);
-  const logoInputRef = useRef(null);
 
   const parsedCount = () => {
     if (!csvText.trim()) return 0;
@@ -35,8 +34,7 @@ export const BatchGenerator = () => {
     return lines.length;
   };
 
-  const handleLogoChange = (e) => {
-    const f = e.target.files?.[0];
+  const acceptLogo = (f) => {
     if (!f) return;
     if (!f.type.startsWith("image/")) {
       toast.error("Logo must be an image");
@@ -52,25 +50,23 @@ export const BatchGenerator = () => {
     rd.readAsDataURL(f);
   };
 
-  const handleCsvFileChange = (e) => {
-    const f = e.target.files?.[0];
+  const acceptCsvFile = (f) => {
     if (!f) return;
     setCsvFile(f);
     const rd = new FileReader();
     rd.onload = (ev) => setCsvText((prev) => (prev ? prev + "\n" + (ev.target?.result || "") : (ev.target?.result || "")));
     rd.readAsText(f);
+    toast.success(`Loaded ${f.name}`);
   };
 
   const clearLogo = () => {
     setLogoFile(null);
     setLogoPreview("");
-    if (logoInputRef.current) logoInputRef.current.value = "";
   };
 
   const clearCsv = () => {
     setCsvText("");
     setCsvFile(null);
-    if (csvInputRef.current) csvInputRef.current.value = "";
   };
 
   const generate = async () => {
@@ -158,23 +154,17 @@ export const BatchGenerator = () => {
               placeholder={"csi-webdev-lead,https://forms.gle/...\ncsi-design-head,https://forms.gle/..."}
               className="w-full bg-white border-2 border-[#231F1A] p-3 font-mono text-sm focus:outline-none focus:border-[#B33A3A] resize-y themed-scroll"
             />
-            <div className="mt-2 flex flex-wrap items-center gap-3 justify-between">
-              <label
-                data-testid="upload-csv-button"
-                htmlFor="csv-file-input"
-                className="cursor-pointer inline-flex items-center gap-2 font-mono text-xs uppercase tracking-widest border-2 border-[#231F1A] bg-transparent px-3 py-2 hover:bg-[#E8E2C8] hard-shadow-sm btn-press transition-all"
-              >
-                <Upload size={14} /> Upload CSV
-              </label>
-              <input
-                id="csv-file-input"
-                ref={csvInputRef}
-                type="file"
-                accept=".csv,text/csv,text/plain"
-                onChange={handleCsvFileChange}
-                className="hidden"
-                data-testid="csv-file-input"
-              />
+            <div className="mt-3 flex flex-wrap items-center gap-3 justify-between">
+              <div className="flex-1 min-w-[220px]">
+                <Dropzone
+                  testId="upload-csv"
+                  accept=".csv,text/csv,text/plain"
+                  onFile={acceptCsvFile}
+                  label="Drop CSV here"
+                  hint=".csv or .txt · appended to textarea above"
+                  compact
+                />
+              </div>
               <div
                 data-testid="batch-count-indicator"
                 className="text-[11px] font-mono uppercase tracking-widest text-[#231F1A]"
@@ -213,37 +203,42 @@ export const BatchGenerator = () => {
 
           <div>
             <label className="block text-[10px] uppercase tracking-[0.25em] text-[#5A5449] font-mono mb-2">Center logo (optional)</label>
-            <div className="flex items-center gap-3">
-              <label
-                data-testid="batch-upload-logo-button"
-                htmlFor="batch-logo-input"
-                className="cursor-pointer inline-flex items-center gap-2 font-mono text-xs uppercase tracking-widest border-2 border-[#231F1A] bg-transparent px-4 py-2 hover:bg-[#E8E2C8] hard-shadow-sm btn-press transition-all"
+            {logoPreview ? (
+              <div
+                data-testid="batch-logo-preview-wrapper"
+                className="flex items-center gap-3 border-2 border-[#231F1A] bg-[#F3EEDC] p-3"
               >
-                <Upload size={14} /> Upload logo
-              </label>
-              <input
-                id="batch-logo-input"
-                ref={logoInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleLogoChange}
-                className="hidden"
-                data-testid="batch-logo-file-input"
-              />
-              {logoPreview && (
-                <div className="flex items-center gap-2">
-                  <img src={logoPreview} alt="logo preview" className="w-10 h-10 object-contain border border-[#231F1A] bg-white" />
-                  <button
-                    data-testid="batch-logo-clear-button"
-                    onClick={clearLogo}
-                    aria-label="Remove logo"
-                    className="w-8 h-8 border-2 border-[#231F1A] bg-transparent flex items-center justify-center hover:bg-[#B33A3A] hover:text-[#F3EEDC]"
-                  >
-                    <X size={14} />
-                  </button>
+                <img
+                  src={logoPreview}
+                  alt="logo preview"
+                  className="w-12 h-12 object-contain border border-[#231F1A] bg-white"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="font-mono text-xs uppercase tracking-widest text-[#231F1A] truncate">
+                    {logoFile?.name || "Logo attached"}
+                  </div>
+                  <div className="text-[10px] font-mono text-[#5A5449] mt-0.5">
+                    Stamped on every ticket in this batch
+                  </div>
                 </div>
-              )}
-            </div>
+                <button
+                  data-testid="batch-logo-clear-button"
+                  onClick={clearLogo}
+                  aria-label="Remove logo"
+                  className="w-9 h-9 border-2 border-[#231F1A] bg-transparent flex items-center justify-center hover:bg-[#B33A3A] hover:text-[#F3EEDC] shrink-0"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ) : (
+              <Dropzone
+                testId="batch-upload-logo"
+                accept="image/*"
+                onFile={acceptLogo}
+                label="Drop logo here"
+                hint="PNG · JPG · SVG · up to 5MB"
+              />
+            )}
           </div>
 
           <div className="pt-2">
