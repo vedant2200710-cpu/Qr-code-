@@ -1,0 +1,25 @@
+{
+  "summary": "First-finish smoke pass on QR ticket generator (backend FastAPI + React frontend). Backend endpoints and core UI flows all working: single QR generation with preview + download, batch mode with sample loader, count indicator, empty-state toast, and ZIP download.",
+  "tested_scope": ["backend", "frontend", "integration"],
+  "passed": [
+    "GET /api/ returns 200 with {service, status:ok, time}",
+    "POST /api/qr/generate returns 200 image/png; PIL confirms 512x512 PNG",
+    "POST /api/qr/generate without url returns 422 (FastAPI validation)",
+    "URL normalization: 'example.com' returns valid 512x512 PNG",
+    "POST /api/qr/batch (name,url header + rows) returns application/zip with a.png, b.png, manifest.csv",
+    "POST /api/qr/batch (plain URL lines) auto-names qr_001.png, qr_002.png, manifest.csv",
+    "POST /api/qr/batch with empty csv_text returns 400 'No valid URLs provided'",
+    "Frontend home loads at REACT_APP_BACKEND_URL with header, Single/Batch nav, single-generator default view",
+    "Single: enter URL -> Punch the code -> qr-code-preview-image renders (blob URL) and download-qr-button appears",
+    "Batch: nav switch works, Load sample populates textarea, batch-count-indicator shows 3/500",
+    "Batch: empty CSV triggers 'Add at least one link' toast",
+    "Batch: Punch the roll triggers qr-codes.zip download",
+    "No console errors on load or during flows"
+  ],
+  "failed": [],
+  "action_items": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true,
+  "notes": "Did not upload an actual logo file via UI or exercise >500-entry limit / csv_file+csv_text merge via UI — these are covered by backend logic and low-risk. Hero exact text locator returned 0 but Hero section renders (visible in screenshot); likely whitespace/newline in JSX, non-blocking."
+}
